@@ -35,7 +35,6 @@ class RewardPage extends StatefulWidget {
 }
 
 class _RewardPageState extends State<RewardPage> {
-
   static const String appId =
       '218fa24b-e5dd-4e95-a9ef-d413433a33fc';
 
@@ -44,7 +43,10 @@ class _RewardPageState extends State<RewardPage> {
 
   String status = 'در حال آماده‌سازی ویدئو...';
 
-  bool isLoading = false;
+  bool isBusy = false;
+  bool isAdReady = false;
+
+  // فقط شمارنده آزمایشی است؛ کیف پول واقعی نیست.
   int demoRewards = 0;
 
   @override
@@ -59,83 +61,94 @@ class _RewardPageState extends State<RewardPage> {
 
     AdiveryPlugin.addListener(
       onRewardedLoaded: (placement) {
-        if (placement == placementId) {
-          updateStatus('ویدئوی تبلیغاتی آماده است');
-        }
+        if (placement != placementId || !mounted) return;
+
+        setState(() {
+          isAdReady = true;
+          isBusy = false;
+          status = 'ویدئو آماده است؛ دکمه را بزن';
+        });
+
+        debugPrint('Rewarded ad loaded: $placement');
       },
 
       onRewardedClosed: (placement, isRewarded) {
-        if (placement != placementId) return;
+        if (placement != placementId || !mounted) return;
 
-        if (isRewarded) {
-          setState(() {
+        setState(() {
+          isBusy = false;
+          isAdReady = false;
+
+          if (isRewarded) {
             demoRewards++;
-            status = 'تماشای کامل تبلیغ تأیید شد';
-          });
-        } else {
-          updateStatus('تبلیغ کامل تماشا نشد؛ پاداشی ثبت نشد');
-        }
+            status = 'تماشای کامل تأیید شد؛ پاداش آزمایشی ثبت شد';
+          } else {
+            status = 'تماشای کامل تأیید نشد؛ پاداشی ثبت نشد';
+          }
+        });
+
+        debugPrint('Rewarded closed: $isRewarded');
 
         // آماده‌سازی تبلیغ بعدی
         AdiveryPlugin.prepareRewardedAd(placementId);
       },
 
       onError: (placement, error) {
-        if (placement == placementId) {
-          updateStatus('خطا در تبلیغ: $error');
-          debugPrint('Adivery error: $error');
-        }
+        if (placement != placementId || !mounted) return;
+
+        setState(() {
+          isBusy = false;
+          isAdReady = false;
+          status = 'خطا در تبلیغ؛ دوباره تلاش کن';
+        });
+
+        debugPrint('Adivery error: $error');
       },
     );
 
+    // درخواست اولیه ویدئو
     AdiveryPlugin.prepareRewardedAd(placementId);
   }
 
-  void updateStatus(String value) {
-    if (!mounted) return;
-
-    setState(() {
-      status = value;
-    });
-  }
-
   Future<void> showRewardedAd() async {
-    if (isLoading) return;
+    if (isBusy) return;
 
     setState(() {
-      isLoading = true;
-      status = 'در حال بررسی تبلیغ...';
+      isBusy = true;
+      status = 'در حال بررسی آماده بودن ویدئو...';
     });
 
     try {
-      final loaded =
+      final bool? loaded =
           await AdiveryPlugin.isLoaded(placementId);
 
-      if (loaded == true) {
-        if (!mounted) return;
+      if (!mounted) return;
 
+      if (loaded == true) {
         setState(() {
-          status = 'در حال نمایش ویدئو...';
+          status = 'در حال باز کردن ویدئوی تبلیغاتی...';
         });
 
+        // نمایش تمام‌صفحه تبلیغ جایزه‌ای
         AdiveryPlugin.show(placementId);
       } else {
-        updateStatus(
-          'ویدئو هنوز آماده نیست؛ چند لحظه دیگر امتحان کن',
-        );
+        setState(() {
+          isBusy = false;
+          isAdReady = false;
+          status = 'ویدئو هنوز آماده نیست؛ کمی صبر کن';
+        });
 
         AdiveryPlugin.prepareRewardedAd(placementId);
       }
     } catch (error) {
-      updateStatus('خطا در اجرای تبلیغ');
+      if (!mounted) return;
+
+      setState(() {
+        isBusy = false;
+        status = 'خطا در اجرای تبلیغ';
+      });
 
       debugPrint('Show rewarded error: $error');
-    } finally {
-      if (mounted) {
-        setState(() {
-          isLoading = false;
-        });
-      }
     }
   }
 
@@ -156,11 +169,9 @@ class _RewardPageState extends State<RewardPage> {
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-
               const Icon(
                 Icons.campaign,
                 size: 75,
@@ -177,10 +188,10 @@ class _RewardPageState extends State<RewardPage> {
                 ),
               ),
 
-              const SizedBox(height: 25),
+              const SizedBox(height: 20),
 
               const Text(
-                'برای تماشای تبلیغ روی دکمه زیر بزن',
+                'برای تماشای ویدئو و دریافت پاداش آزمایشی دکمه زیر را بزن',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 16),
               ),
@@ -190,11 +201,8 @@ class _RewardPageState extends State<RewardPage> {
               SizedBox(
                 width: double.infinity,
                 height: 58,
-
                 child: ElevatedButton(
-                  onPressed:
-                      isLoading ? null : showRewardedAd,
-
+                  onPressed: isBusy ? null : showRewardedAd,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.amber,
                     foregroundColor: Colors.black,
@@ -202,20 +210,25 @@ class _RewardPageState extends State<RewardPage> {
                       borderRadius: BorderRadius.circular(15),
                     ),
                   ),
-
-                  child: isLoading
-                      ? const CircularProgressIndicator()
+                  child: isBusy
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 3,
+                          ),
+                        )
                       : const Text(
                           'تماشای تبلیغ و دریافت پاداش',
                           style: TextStyle(
-                            fontSize: 17,
+                            fontSize: 16,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                 ),
               ),
 
-              const SizedBox(height: 25),
+              const SizedBox(height: 22),
 
               Text(
                 status,
@@ -226,7 +239,7 @@ class _RewardPageState extends State<RewardPage> {
               const SizedBox(height: 25),
 
               Text(
-                'امتیاز آزمایشی: $demoRewards',
+                'پاداش آزمایشی: $demoRewards',
                 style: const TextStyle(
                   fontSize: 19,
                   fontWeight: FontWeight.bold,

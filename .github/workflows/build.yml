@@ -1,106 +1,126 @@
+
 name: Build ZarinClick APK
 
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
+      # دریافت سورس پروژه
       - name: Checkout
         uses: actions/checkout@v4
 
+      # نصب Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
-          distribution: 'zulu'
+          distribution: zulu
           java-version: '17'
 
+      # نصب Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.24.0'
-          channel: 'stable'
+          channel: stable
           cache: true
 
-      - name: Install dependencies
+      # بررسی محیط
+      - name: Flutter Doctor
+        run: flutter doctor -v
+
+      # بررسی فایل‌های پروژه
+      - name: Check Flutter Project
+        run: |
+          test -f pubspec.yaml
+          test -f lib/main.dart
+          test -f android/app/src/main/AndroidManifest.xml
+
+      # دریافت پکیج‌ها
+      - name: Install Dependencies
         run: flutter pub get
 
-      - name: Auto-patch AndroidManifest (AdMob + Internet)
+      # بررسی وابستگی ادیوری
+      - name: Check Adivery
         run: |
-          MANIFEST=android/app/src/main/AndroidManifest.xml
-          echo "=== Manifest before ==="
-          cat $MANIFEST
+          flutter pub deps
+          grep -n "adivery:" pubspec.yaml
 
-          # اضافه کردن مجوز اینترنت اگه نبود
-          if ! grep -q "android.permission.INTERNET" $MANIFEST; then
-            sed -i 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n    <uses-permission android:name="android.permission.INTERNET" />|' $MANIFEST
-          fi
-
-          # اضافه کردن APPLICATION_ID اگه نبود
-          if ! grep -q "com.google.android.gms.ads.APPLICATION_ID" $MANIFEST; then
-            sed -i 's|<application|<meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713"/>\n        <application|' $MANIFEST
-          fi
-
-          echo "=== Manifest after ==="
-          cat $MANIFEST
-
-      - name: Auto-patch build.gradle (minSdk + multiDex)
+      # تنظیم مجوز اینترنت اندروید
+      - name: Configure AndroidManifest
         run: |
-          GRADLE=android/app/build.gradle
-          echo "=== build.gradle before ==="
-          cat $GRADLE
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
 
-          # minSdk 23
-          if grep -q "minSdkVersion flutter.minSdkVersion" $GRADLE; then
-            sed -i 's|minSdkVersion flutter.minSdkVersion|minSdkVersion 23|' $GRADLE
-          fi
-          if grep -q "minSdk flutter.minSdkVersion" $GRADLE; then
-            sed -i 's|minSdk flutter.minSdkVersion|minSdk 23|' $GRADLE
-          fi
+          path = "android/app/src/main/AndroidManifest.xml"
 
-          # multiDex
-          if ! grep -q "multiDexEnabled" $GRADLE; then
-            sed -i 's|versionName flutterVersionName|versionName flutterVersionName\n        multiDexEnabled true|' $GRADLE
-          fi
+          ET.register_namespace(
+              "android",
+              "http://schemas.android.com/apk/res/android"
+          )
 
-          echo "=== build.gradle after ==="
-          cat $GRADLE
+          tree = ET.parse(path)
+          root = tree.getroot()
 
-      - name: Auto-patch build.gradle dependencies (multiDex)
-        run: |
-          GRADLE=android/app/build.gradle
-          if ! grep -q "androidx.multidex:multidex" $GRADLE; then
-            if grep -q "^dependencies {" $GRADLE; then
-              sed -i 's|^dependencies {|dependencies {\n    implementation "androidx.multidex:multidex:2.0.1"|' $GRADLE
-            else
-              echo "" >> $GRADLE
-              echo "dependencies {" >> $GRADLE
-              echo "    implementation \"androidx.multidex:multidex:2.0.1\"" >> $GRADLE
-              echo "}" >> $GRADLE
-            fi
-          fi
-          echo "=== build.gradle final ==="
-          cat $GRADLE
+          android = "{http://schemas.android.com/apk/res/android}"
+          permission = "android.permission.INTERNET"
 
-      - name: Build APK (release)
+          exists = any(
+              item.tag == "uses-permission"
+              and item.get(android + "name") == permission
+              for item in root
+          )
+
+          if not exists:
+              item = ET.Element("uses-permission")
+              item.set(android + "name", permission)
+              root.insert(0, item)
+
+          tree.write(
+              path,
+              encoding="utf-8",
+              xml_declaration=True
+          )
+
+          print("Internet permission configured.")
+          PY
+
+      # بررسی کد Dart
+      - name: Analyze Flutter
+        run: flutter analyze --no-fatal-infos
+        continue-on-error: true
+
+      # ساخت APK
+      - name: Build APK Release
         run: flutter build apk --release --split-per-abi
 
-      - name: Upload APK artifacts
+      # نمایش فایل‌های خروجی
+      - name: List APK Files
+        run: |
+          ls -lh build/app/outputs/flutter-apk/
+
+      # ذخیره APK ها
+      - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: zarinclick-apk
+          name: ZarinClick-APK
           path: |
             build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
             build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             build/app/outputs/flutter-apk/app-x86_64-release.apk
+          if-no-files-found: error
           retention-days: 30
 
-      - name: Create Release (optional)
+      # انتشار نسخه در GitHub Release
+      - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           files: |
             build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk

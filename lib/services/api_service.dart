@@ -10,31 +10,79 @@ class ApiService {
     String method, [
     Map<String, dynamic> args = const {},
   ]) async {
-    try {
-      final response = await http.post(
-        Uri.parse(baseUrl),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'method': method,
-          'args': args,
-        }),
-      ).timeout(const Duration(seconds: 30));
+    final client = http.Client();
 
-      if (response.statusCode != 200) {
-        throw Exception('خطای سرور: ${response.statusCode}');
+    try {
+      final request = http.Request(
+        'POST',
+        Uri.parse(baseUrl),
+      );
+
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode({
+        'method': method,
+        'args': args,
+      });
+
+      // ابتدا پاسخ اصلی را بدون دنبال‌کردن خودکار Redirect می‌گیریم.
+      request.followRedirects = false;
+
+      var response = await client
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+
+      var result = await http.Response.fromStream(response);
+
+      // مدیریت تغییر مسیر Google Apps Script
+      for (int i = 0; i < 5; i++) {
+        if ([301, 302, 303, 307, 308]
+            .contains(result.statusCode)) {
+          final location = result.headers['location'];
+
+          if (location == null || location.isEmpty) {
+            throw Exception(
+              'سرور تغییر مسیر داده اما آدرس مقصد را نفرستاده است.',
+            );
+          }
+
+          final redirectUrl =
+              Uri.parse(baseUrl).resolve(location);
+
+          final redirectRequest = http.Request(
+            'GET',
+            redirectUrl,
+          );
+
+          redirectRequest.followRedirects = true;
+
+          response = await client
+              .send(redirectRequest)
+              .timeout(const Duration(seconds: 30));
+
+          result = await http.Response.fromStream(response);
+        } else {
+          break;
+        }
       }
 
-      final data = jsonDecode(response.body);
+      if (result.statusCode != 200) {
+        throw Exception(
+          'خطای سرور: ${result.statusCode}\n${result.body}',
+        );
+      }
+
+      final data = jsonDecode(result.body);
 
       if (data is Map<String, dynamic>) {
         return data;
       }
 
-      throw Exception('پاسخ سرور معتبر نیست');
+      throw Exception('پاسخ سرور معتبر نیست.');
+
     } catch (e) {
       throw Exception('ارتباط با سرور برقرار نشد: $e');
+    } finally {
+      client.close();
     }
   }
 

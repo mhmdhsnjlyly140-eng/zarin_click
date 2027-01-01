@@ -19,217 +19,220 @@ class ZarinClickApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFFFB300),
+          seedColor: Colors.amber,
         ),
       ),
-      home: const HomePage(),
+      home: const RewardPage(),
     );
   }
 }
 
-class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+class RewardPage extends StatefulWidget {
+  const RewardPage({super.key});
 
   @override
-  State<HomePage> createState() => _HomePageState();
+  State<RewardPage> createState() => _RewardPageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _RewardPageState extends State<RewardPage> {
 
-  // شناسه اپلیکیشن ادیوری
   static const String appId =
       '218fa24b-e5dd-4e95-a9ef-d413433a33fc';
 
-  // شناسه جایگاه تبلیغ بنری
-  static const String bannerPlacementId =
+  static const String placementId =
       '7c11f7c1-3e53-4af3-9cb1-40ce20eb96d8';
 
-  String adStatus = 'در حال آماده‌سازی تبلیغ...';
+  String status = 'در حال آماده‌سازی ویدئو...';
 
-  int buttonCount = 0;
+  bool isLoading = false;
+  int demoRewards = 0;
 
   @override
   void initState() {
     super.initState();
-
     initializeAdivery();
   }
 
   void initializeAdivery() {
     AdiveryPlugin.initialize(appId);
-
     AdiveryPlugin.setLoggingEnabled(true);
 
-    if (mounted) {
-      setState(() {
-        adStatus = 'درخواست نمایش تبلیغ ارسال شد';
-      });
-    }
+    AdiveryPlugin.addListener(
+      onRewardedLoaded: (placement) {
+        if (placement == placementId) {
+          updateStatus('ویدئوی تبلیغاتی آماده است');
+        }
+      },
+
+      onRewardedClosed: (placement, isRewarded) {
+        if (placement != placementId) return;
+
+        if (isRewarded) {
+          setState(() {
+            demoRewards++;
+            status = 'تماشای کامل تبلیغ تأیید شد';
+          });
+        } else {
+          updateStatus('تبلیغ کامل تماشا نشد؛ پاداشی ثبت نشد');
+        }
+
+        // آماده‌سازی تبلیغ بعدی
+        AdiveryPlugin.prepareRewardedAd(placementId);
+      },
+
+      onError: (placement, error) {
+        if (placement == placementId) {
+          updateStatus('خطا در تبلیغ: $error');
+          debugPrint('Adivery error: $error');
+        }
+      },
+    );
+
+    AdiveryPlugin.prepareRewardedAd(placementId);
   }
 
-  void updateAdStatus(String status) {
+  void updateStatus(String value) {
     if (!mounted) return;
 
     setState(() {
-      adStatus = status;
+      status = value;
     });
+  }
+
+  Future<void> showRewardedAd() async {
+    if (isLoading) return;
+
+    setState(() {
+      isLoading = true;
+      status = 'در حال بررسی تبلیغ...';
+    });
+
+    try {
+      final loaded =
+          await AdiveryPlugin.isLoaded(placementId);
+
+      if (loaded == true) {
+        if (!mounted) return;
+
+        setState(() {
+          status = 'در حال نمایش ویدئو...';
+        });
+
+        AdiveryPlugin.show(placementId);
+      } else {
+        updateStatus(
+          'ویدئو هنوز آماده نیست؛ چند لحظه دیگر امتحان کن',
+        );
+
+        AdiveryPlugin.prepareRewardedAd(placementId);
+      }
+    } catch (error) {
+      updateStatus('خطا در اجرای تبلیغ');
+
+      debugPrint('Show rewarded error: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+        });
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F7F7),
+      backgroundColor: const Color(0xFFFFF8F1),
 
       appBar: AppBar(
         title: const Text(
           'زرین کلیک',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(fontWeight: FontWeight.bold),
         ),
         centerTitle: true,
         backgroundColor: Colors.amber,
       ),
 
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
 
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
 
-                const Icon(
-                  Icons.campaign,
-                  size: 65,
-                  color: Colors.amber,
+              const Icon(
+                Icons.campaign,
+                size: 75,
+                color: Colors.amber,
+              ),
+
+              const SizedBox(height: 25),
+
+              const Text(
+                'تبلیغات ویدئویی ادیوری',
+                style: TextStyle(
+                  fontSize: 23,
+                  fontWeight: FontWeight.bold,
                 ),
+              ),
 
-                const SizedBox(height: 15),
+              const SizedBox(height: 25),
 
-                const Text(
-                  'تبلیغات ادیوری',
-                  style: TextStyle(
-                    fontSize: 23,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+              const Text(
+                'برای تماشای تبلیغ روی دکمه زیر بزن',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 16),
+              ),
 
-                const SizedBox(height: 25),
+              const SizedBox(height: 30),
 
-                // محل نمایش تبلیغ
-                Container(
-                  width: double.infinity,
-                  constraints: const BoxConstraints(
-                    minHeight: 90,
-                  ),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(15),
-                    border: Border.all(
-                      color: Colors.amber,
+              SizedBox(
+                width: double.infinity,
+                height: 58,
+
+                child: ElevatedButton(
+                  onPressed:
+                      isLoading ? null : showRewardedAd,
+
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.amber,
+                    foregroundColor: Colors.black,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(15),
                     ),
                   ),
 
-                  child: Column(
-                    children: [
-
-                      const Text(
-                        'تبلیغ',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
+                  child: isLoading
+                      ? const CircularProgressIndicator()
+                      : const Text(
+                          'تماشای تبلیغ و دریافت پاداش',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-
-                      const SizedBox(height: 12),
-
-                      Center(
-                        child: BannerAd(
-                          bannerPlacementId,
-                          BannerAdSize.BANNER,
-
-                          onAdLoaded: (ad) {
-                            updateAdStatus(
-                              'تبلیغ با موفقیت بارگذاری شد',
-                            );
-                          },
-
-                          onAdClicked: (ad) {
-                            debugPrint(
-                              'Adivery banner clicked',
-                            );
-                          },
-
-                          onError: (ad, error) {
-                            updateAdStatus(
-                              'خطا در بارگذاری تبلیغ',
-                            );
-
-                            debugPrint(
-                              'Adivery error: $error',
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
+              ),
 
-                const SizedBox(height: 20),
+              const SizedBox(height: 25),
 
-                Text(
-                  adStatus,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: Colors.black54,
-                  ),
+              Text(
+                status,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 14),
+              ),
+
+              const SizedBox(height: 25),
+
+              Text(
+                'امتیاز آزمایشی: $demoRewards',
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
                 ),
-
-                const SizedBox(height: 30),
-
-                // دکمه معمولی برنامه
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-
-                  child: ElevatedButton(
-                    onPressed: () {
-                      setState(() {
-                        buttonCount++;
-                      });
-                    },
-
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.amber,
-                      foregroundColor: Colors.black,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-
-                    child: const Text(
-                      'دکمه من',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 15),
-
-                Text(
-                  'تعداد کلیک روی دکمه: $buttonCount',
-                  style: const TextStyle(
-                    fontSize: 14,
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

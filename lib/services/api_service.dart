@@ -1,104 +1,126 @@
 
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
-const String WEB_APP_URL =
-    'https://script.google.com/macros/s/AKfycbwXWTcyd0WkNRAw-Xw5-tXXmnRdXXFQTS3z6nt0oCMj0eBrKHkt301SQvl48f8PJ_jyVA/exec';
-
 class ApiService {
+  static const String baseUrl =
+      'https://script.google.com/macros/s/AKfycbwXWTcyd0WkNRAw-Xw5-tXXmnRdXXFQTS3z6nt0oCMj0eBrKHkt301SQvl48f8PJ_jyVA/exec';
+
   static Future<Map<String, dynamic>> call(
-    String method,
-    List<dynamic> args,
-  ) async {
-    final client = http.Client();
-
+    String method, [
+    Map<String, dynamic> args = const {},
+  ]) async {
     try {
-      final request = http.Request(
-        'POST',
-        Uri.parse(WEB_APP_URL),
-      );
+      final response = await http.post(
+        Uri.parse(baseUrl),
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'method': method,
+          'args': args,
+        }),
+      ).timeout(const Duration(seconds: 30));
 
-      request.headers['Content-Type'] =
-          'text/plain;charset=utf-8';
-
-      request.body = jsonEncode({
-        'method': method,
-        'args': args,
-      });
-
-      // تغییر مسیر را خودمان مدیریت می‌کنیم.
-      request.followRedirects = false;
-
-      final streamedResponse = await client.send(request);
-      final response = await http.Response.fromStream(
-        streamedResponse,
-      );
-
-      debugPrint('First Status: ${response.statusCode}');
-      debugPrint('First Headers: ${response.headers}');
-      debugPrint('First Body: ${response.body}');
-
-      http.Response finalResponse = response;
-
-      if (response.statusCode == 302 ||
-          response.statusCode == 301 ||
-          response.statusCode == 303) {
-        final location = response.headers['location'];
-
-        if (location == null || location.isEmpty) {
-          return {
-            'success': false,
-            'message': 'آدرس مقصد ریدایرکت دریافت نشد.',
-          };
-        }
-
-        final target = Uri.parse(WEB_APP_URL).resolve(location);
-
-        final redirectedResponse = await client.get(target);
-
-        finalResponse = redirectedResponse;
-
-        debugPrint('Final Status: ${finalResponse.statusCode}');
-        debugPrint('Final Body: ${finalResponse.body}');
+      if (response.statusCode != 200) {
+        throw Exception('خطای سرور: ${response.statusCode}');
       }
 
-      if (finalResponse.statusCode != 200) {
-        return {
-          'success': false,
-          'message':
-              'خطای سرور: ${finalResponse.statusCode}',
-        };
+      final data = jsonDecode(response.body);
+
+      if (data is Map<String, dynamic>) {
+        return data;
       }
 
-      final body = finalResponse.body.trim();
-
-      if (body.isEmpty) {
-        return {
-          'success': false,
-          'message': 'پاسخ سرور خالی است.',
-        };
-      }
-
-      final decoded = jsonDecode(body);
-
-      if (decoded is Map<String, dynamic>) {
-        return decoded;
-      }
-
-      return {
-        'success': false,
-        'message': 'فرمت پاسخ سرور معتبر نیست.',
-      };
+      throw Exception('پاسخ سرور معتبر نیست');
     } catch (e) {
-      debugPrint('API Error: $e');
-
-      return {
-        'success': false,
-        'message': 'خطای شبکه: $e',
-      };
-    } finally {
-      client.close();
+      throw Exception('ارتباط با سرور برقرار نشد: $e');
     }
+  }
+
+  static Future<Map<String, dynamic>> login(
+    String email,
+    String password,
+  ) {
+    return call('login', {
+      'email': email,
+      'password': password,
+    });
+  }
+
+  static Future<Map<String, dynamic>> register({
+    required String email,
+    required String password,
+    required String firstName,
+    required String lastName,
+    required String phone,
+    required String birthday,
+  }) {
+    return call('register', {
+      'email': email,
+      'password': password,
+      'firstName': firstName,
+      'lastName': lastName,
+      'phone': phone,
+      'birthday': birthday,
+    });
+  }
+
+  static Future<Map<String, dynamic>> getAppData(String token) {
+    return call('getAppData', {'token': token});
+  }
+
+  static Future<Map<String, dynamic>> getProfile(String token) {
+    return call('getProfile', {'token': token});
+  }
+
+  static Future<Map<String, dynamic>> createDeposit({
+    required String token,
+    required int amount,
+    required String trackingCode,
+  }) {
+    return call('createDeposit', {
+      'token': token,
+      'amount': amount,
+      'trackingCode': trackingCode,
+    });
+  }
+
+  static Future<Map<String, dynamic>> createWithdraw({
+    required String token,
+    required int amount,
+  }) {
+    return call('createWithdraw', {
+      'token': token,
+      'amount': amount,
+    });
+  }
+
+  static Future<Map<String, dynamic>> updateCard({
+    required String token,
+    required String cardNumber,
+    required String cardOwner,
+  }) {
+    return call('updateCard', {
+      'token': token,
+      'cardNumber': cardNumber,
+      'cardOwner': cardOwner,
+    });
+  }
+
+  static Future<Map<String, dynamic>> createTicket({
+    required String token,
+    required String subject,
+    required String body,
+  }) {
+    return call('createTicket', {
+      'token': token,
+      'subject': subject,
+      'body': body,
+    });
+  }
+
+  static Future<Map<String, dynamic>> getAdminData(String token) {
+    return call('getAdminData', {'token': token});
   }
 }

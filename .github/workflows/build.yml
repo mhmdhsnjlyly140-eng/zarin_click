@@ -29,15 +29,8 @@ jobs:
 
       - name: Check Flutter Project
         run: |
-          if [ ! -f pubspec.yaml ]; then
-            echo "pubspec.yaml not found"
-            exit 1
-          fi
-
-          if [ ! -f lib/main.dart ]; then
-            echo "lib/main.dart not found"
-            exit 1
-          fi
+          test -f pubspec.yaml
+          test -f lib/main.dart
 
       - name: Create Android Project
         run: |
@@ -46,6 +39,7 @@ jobs:
           fi
 
       - name: Set Android Package Name
+        shell: bash
         run: |
           FILE="android/app/build.gradle"
           KTS="android/app/build.gradle.kts"
@@ -59,12 +53,11 @@ jobs:
             grep -q 'applicationId = "ir.zarin.click"' "$KTS"
 
           else
-            echo "Gradle app file not found"
+            echo "Gradle file not found"
             exit 1
           fi
 
-          echo "Package Name:"
-          grep "applicationId" "$FILE" "$KTS" 2>/dev/null || true
+          echo "Package Name configured."
 
       - name: Install Adivery
         run: |
@@ -72,6 +65,7 @@ jobs:
           flutter pub get
 
       - name: Add Internet Permission
+        shell: bash
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
 
@@ -79,18 +73,79 @@ jobs:
             sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET"/>' "$MANIFEST"
           fi
 
-      - name: Disable Release Minification
+      - name: Configure Release Build
+        shell: bash
         run: |
           FILE="android/app/build.gradle"
           KTS="android/app/build.gradle.kts"
 
           if [ -f "$FILE" ]; then
-            sed -i '/minifyEnabled/d' "$FILE"
-            sed -i '/shrinkResources/d' "$FILE"
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path("android/app/build.gradle")
+          s = p.read_text()
+
+          s = re.sub(
+              r'buildTypes\s*\{[\s\S]*?\n\s*\}',
+              '',
+              s,
+              count=1
+          )
+
+          s += """
+
+          android {
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      shrinkResources false
+                  }
+              }
+          }
+          """
+
+          p.write_text(s)
+          PY
+
           elif [ -f "$KTS" ]; then
-            sed -i '/isMinifyEnabled/d' "$KTS"
-            sed -i '/isShrinkResources/d' "$KTS"
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path("android/app/build.gradle.kts")
+          s = p.read_text()
+
+          s = re.sub(
+              r'buildTypes\s*\{[\s\S]*?\n\s*\}',
+              '',
+              s,
+              count=1
+          )
+
+          s += """
+
+          android {
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                      isShrinkResources = false
+                  }
+              }
+          }
+          """
+
+          p.write_text(s)
+          PY
+          else
+            echo "Gradle file not found"
+            exit 1
           fi
+
+      - name: Verify Package Name
+        run: |
+          grep -n "applicationId" android/app/build.gradle* || true
 
       - name: Build APK
         run: |
@@ -103,3 +158,4 @@ jobs:
         with:
           name: zarin-click-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error

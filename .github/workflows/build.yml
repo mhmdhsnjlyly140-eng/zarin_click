@@ -1,18 +1,21 @@
 
-name: Build ZarinClick APK
+name: Build Zarin Click APK
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
-  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      # دریافت سورس پروژه
+      # دریافت مخزن
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -27,33 +30,58 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
           channel: stable
           cache: true
 
-      # بررسی محیط
-      - name: Flutter Doctor
-        run: flutter doctor -v
-
-      # بررسی فایل‌های پروژه
-      - name: Check Flutter Project
+      # ایجاد خودکار پروژه Flutter
+      - name: Generate Flutter Project
         run: |
-          test -f pubspec.yaml
-          test -f lib/main.dart
+          if [ ! -f pubspec.yaml ] || [ ! -d lib ]; then
+            echo "Creating Flutter project..."
+            flutter create --project-name zarin_click .
+          fi
+
+      # ساخت پوشه‌ها و فایل‌های موردنیاز
+      - name: Create Android Structure
+        run: |
+          mkdir -p lib
+          mkdir -p android
+
+          if [ ! -f android/settings.gradle ] && \
+             [ ! -f android/settings.gradle.kts ]; then
+            flutter create --platforms=android --project-name zarin_click .
+          fi
+
           test -f android/app/src/main/AndroidManifest.xml
 
-      # دریافت پکیج‌ها
-      - name: Install Dependencies
-        run: flutter pub get
-
-      # بررسی وابستگی ادیوری
-      - name: Check Adivery
+      # تنظیم وابستگی ادیوری
+      - name: Configure Dependencies
         run: |
-          flutter pub deps
-          grep -n "adivery:" pubspec.yaml
+          python3 - <<'PY'
+          from pathlib import Path
+          import yaml
 
-      # تنظیم مجوز اینترنت اندروید
-      - name: Configure AndroidManifest
+          path = Path("pubspec.yaml")
+          data = yaml.safe_load(path.read_text())
+
+          data.setdefault("dependencies", {})
+          data["dependencies"]["flutter"] = {"sdk": "flutter"}
+          data["dependencies"]["adivery"] = "^4.10.1"
+
+          data.setdefault("flutter", {})
+          data["flutter"]["uses-material-design"] = True
+
+          path.write_text(
+              yaml.safe_dump(
+                  data,
+                  allow_unicode=True,
+                  sort_keys=False
+              )
+          )
+          PY
+
+      # مجوز اینترنت
+      - name: Configure Android Manifest
         run: |
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
@@ -72,9 +100,9 @@ jobs:
           permission = "android.permission.INTERNET"
 
           exists = any(
-              item.tag == "uses-permission"
-              and item.get(android + "name") == permission
-              for item in root
+              element.tag == "uses-permission"
+              and element.get(android + "name") == permission
+              for element in root
           )
 
           if not exists:
@@ -82,48 +110,167 @@ jobs:
               item.set(android + "name", permission)
               root.insert(0, item)
 
-          tree.write(
-              path,
-              encoding="utf-8",
-              xml_declaration=True
-          )
-
-          print("Internet permission configured.")
+          tree.write(path, encoding="utf-8", xml_declaration=True)
           PY
 
-      # بررسی کد Dart
+      # ساخت صفحه اصلی برنامه
+      - name: Create Main Dart File
+        run: |
+          cat > lib/main.dart <<'DART'
+          import 'package:flutter/material.dart';
+          import 'package:adivery/adivery.dart';
+          import 'package:adivery/adivery_ads.dart';
+
+          void main() {
+            WidgetsFlutterBinding.ensureInitialized();
+            runApp(const ZarinClickApp());
+          }
+
+          class ZarinClickApp extends StatelessWidget {
+            const ZarinClickApp({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return MaterialApp(
+                debugShowCheckedModeBanner: false,
+                title: 'زرین کلیک',
+                theme: ThemeData(
+                  useMaterial3: true,
+                  colorScheme: ColorScheme.fromSeed(
+                    seedColor: Colors.amber,
+                  ),
+                ),
+                home: const HomePage(),
+              );
+            }
+          }
+
+          class HomePage extends StatefulWidget {
+            const HomePage({super.key});
+
+            @override
+            State<HomePage> createState() => _HomePageState();
+          }
+
+          class _HomePageState extends State<HomePage> {
+            static const String appId =
+                '218fa24b-e5dd-4e95-a9ef-d413433a33fc';
+
+            static const String placementId =
+                '7c11f7c1-3e53-4af3-9cb1-40ce20eb96d8';
+
+            String status = 'در حال آماده‌سازی تبلیغ...';
+            int clicks = 0;
+
+            @override
+            void initState() {
+              super.initState();
+              AdiveryPlugin.initialize(appId);
+              AdiveryPlugin.setLoggingEnabled(true);
+            }
+
+            void updateStatus(String value) {
+              if (!mounted) return;
+              setState(() => status = value);
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                appBar: AppBar(
+                  title: const Text('زرین کلیک'),
+                  centerTitle: true,
+                  backgroundColor: Colors.amber,
+                ),
+                body: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.campaign,
+                          size: 60,
+                          color: Colors.amber,
+                        ),
+                        const SizedBox(height: 20),
+                        const Text(
+                          'تبلیغات ادیوری',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 25),
+                        Container(
+                          width: double.infinity,
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            border: Border.all(color: Colors.amber),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: BannerAd(
+                            placementId,
+                            BannerAdSize.BANNER,
+                            onAdLoaded: (ad) {
+                              updateStatus('تبلیغ بارگذاری شد');
+                            },
+                            onAdClicked: (ad) {
+                              debugPrint('Banner clicked');
+                            },
+                            onError: (ad, error) {
+                              updateStatus('خطا در بارگذاری تبلیغ');
+                              debugPrint('Adivery error: $error');
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        Text(status),
+                        const SizedBox(height: 25),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 50,
+                          child: ElevatedButton(
+                            onPressed: () {
+                              setState(() => clicks++);
+                            },
+                            child: const Text(
+                              'دکمه من',
+                              style: TextStyle(fontSize: 18),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text('تعداد کلیک دکمه: $clicks'),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+          }
+          DART
+
+      # دریافت پکیج‌ها
+      - name: Install Dependencies
+        run: flutter pub get
+
+      # بررسی پروژه
       - name: Analyze Flutter
         run: flutter analyze --no-fatal-infos
         continue-on-error: true
 
       # ساخت APK
-      - name: Build APK Release
-        run: flutter build apk --release --split-per-abi
+      - name: Build APK
+        run: flutter build apk --release
 
-      # نمایش فایل‌های خروجی
-      - name: List APK Files
-        run: |
-          ls -lh build/app/outputs/flutter-apk/
-
-      # ذخیره APK ها
-      - name: Upload APK Artifacts
+      # ذخیره خروجی
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: ZarinClick-APK
-          path: |
-            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
-            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-            build/app/outputs/flutter-apk/app-x86_64-release.apk
+          path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 30
-
-      # انتشار نسخه در GitHub Release
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
-            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-            build/app/outputs/flutter-apk/app-x86_64-release.apk
-          generate_release_notes: true

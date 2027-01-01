@@ -2,10 +2,10 @@
 name: Build Zarin Click APK
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -30,24 +30,37 @@ jobs:
           channel: stable
           cache: true
 
-      # ساخت خودکار پروژه
-      - name: Generate Flutter Project
+      # بررسی فایل‌های اصلی
+      - name: Check Flutter Files
         run: |
-          if [ ! -f pubspec.yaml ] || [ ! -d lib ]; then
-            flutter create --project-name zarin_click .
-          fi
+          test -f pubspec.yaml || {
+            echo "ERROR: pubspec.yaml not found"
+            exit 1
+          }
 
+          test -f lib/main.dart || {
+            echo "ERROR: lib/main.dart not found"
+            exit 1
+          }
+
+      # ساخت خودکار پوشه Android در صورت نبودن
+      - name: Generate Android Project
+        run: |
           if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
-            flutter create --platforms=android --project-name zarin_click .
+            flutter create \
+              --platforms=android \
+              --project-name zarin_click .
           fi
 
-      # نصب ادیوری
+          test -f android/app/src/main/AndroidManifest.xml
+
+      # نصب وابستگی ادیوری
       - name: Install Adivery
         run: |
           flutter pub add 'adivery:^4.10.1'
           flutter pub get
 
-      # مجوز اینترنت
+      # اضافه کردن مجوز اینترنت
       - name: Configure Internet Permission
         run: |
           python3 - <<'PY'
@@ -67,168 +80,30 @@ jobs:
 
           exists = any(
               element.tag == "uses-permission"
-              and element.get(android + "name") == "android.permission.INTERNET"
+              and element.get(android + "name")
+                  == "android.permission.INTERNET"
               for element in root
           )
 
           if not exists:
-              item = ET.Element("uses-permission")
-              item.set(
+              permission = ET.Element("uses-permission")
+              permission.set(
                   android + "name",
                   "android.permission.INTERNET"
               )
-              root.insert(0, item)
+              root.insert(0, permission)
 
           tree.write(
               path,
               encoding="utf-8",
               xml_declaration=True
           )
+
+          print("Internet permission configured.")
           PY
 
-      # ساخت صفحه برنامه
-      - name: Create Main Dart File
-        run: |
-          cat > lib/main.dart <<'DART'
-          import 'package:flutter/material.dart';
-          import 'package:adivery/adivery.dart';
-          import 'package:adivery/adivery_ads.dart';
-
-          void main() {
-            WidgetsFlutterBinding.ensureInitialized();
-            runApp(const ZarinClickApp());
-          }
-
-          class ZarinClickApp extends StatelessWidget {
-            const ZarinClickApp({super.key});
-
-            @override
-            Widget build(BuildContext context) {
-              return MaterialApp(
-                debugShowCheckedModeBanner: false,
-                title: 'زرین کلیک',
-                theme: ThemeData(
-                  useMaterial3: true,
-                  colorScheme: ColorScheme.fromSeed(
-                    seedColor: Colors.amber,
-                  ),
-                ),
-                home: const HomePage(),
-              );
-            }
-          }
-
-          class HomePage extends StatefulWidget {
-            const HomePage({super.key});
-
-            @override
-            State<HomePage> createState() => _HomePageState();
-          }
-
-          class _HomePageState extends State<HomePage> {
-            static const String appId =
-                '218fa24b-e5dd-4e95-a9ef-d413433a33fc';
-
-            static const String placementId =
-                '7c11f7c1-3e53-4af3-9cb1-40ce20eb96d8';
-
-            String status = 'در انتظار تبلیغ...';
-            int clicks = 0;
-
-            @override
-            void initState() {
-              super.initState();
-
-              AdiveryPlugin.initialize(appId);
-              AdiveryPlugin.setLoggingEnabled(true);
-            }
-
-            void updateStatus(String value) {
-              if (!mounted) return;
-              setState(() => status = value);
-            }
-
-            @override
-            Widget build(BuildContext context) {
-              return Scaffold(
-                appBar: AppBar(
-                  title: const Text('زرین کلیک'),
-                  centerTitle: true,
-                  backgroundColor: Colors.amber,
-                ),
-                body: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.campaign,
-                          size: 60,
-                          color: Colors.amber,
-                        ),
-                        const SizedBox(height: 20),
-                        const Text(
-                          'تبلیغات ادیوری',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 25),
-                        Container(
-                          width: double.infinity,
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            border: Border.all(color: Colors.amber),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: BannerAd(
-                            placementId,
-                            BannerAdSize.BANNER,
-                            onAdLoaded: (ad) {
-                              updateStatus('تبلیغ بارگذاری شد');
-                            },
-                            onAdClicked: (ad) {
-                              debugPrint('Banner clicked');
-                            },
-                            onError: (ad, error) {
-                              updateStatus('خطا در بارگذاری تبلیغ');
-                              debugPrint('Adivery error: $error');
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        Text(status),
-                        const SizedBox(height: 25),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 50,
-                          child: ElevatedButton(
-                            onPressed: () {
-                              setState(() => clicks++);
-                            },
-                            child: const Text(
-                              'دکمه من',
-                              style: TextStyle(fontSize: 18),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text('تعداد کلیک دکمه: $clicks'),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }
-          }
-          DART
-
-      # غیرفعال کردن R8 و کوچک‌سازی Release
-      - name: Disable R8 Minification
+      # غیرفعال کردن R8 برای رفع خطای کلاس‌های MBridge
+      - name: Disable Release Minification
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -239,8 +114,7 @@ jobs:
           if groovy.exists():
               with groovy.open("a") as f:
                   f.write("""
-          
-          // Disable R8 for Adivery integration test
+
           android {
               buildTypes {
                   release {
@@ -250,13 +124,13 @@ jobs:
               }
           }
           """)
-              print("Groovy release minification disabled.")
+
+              print("Release minification disabled (Groovy).")
 
           elif kotlin.exists():
               with kotlin.open("a") as f:
                   f.write("""
-          
-          // Disable R8 for Adivery integration test
+
           android {
               buildTypes {
                   getByName("release") {
@@ -266,25 +140,22 @@ jobs:
               }
           }
           """)
-              print("Kotlin release minification disabled.")
+
+              print("Release minification disabled (Kotlin).")
 
           else:
-              raise SystemExit("Android Gradle file not found.")
+              raise SystemExit("Gradle file not found.")
           PY
 
-      # بررسی فایل‌های پروژه
-      - name: Check Project
-        run: |
-          test -f pubspec.yaml
-          test -f lib/main.dart
-          test -f android/app/src/main/AndroidManifest.xml
-          echo "Project files are ready."
+      # بررسی وابستگی‌ها
+      - name: Check Dependencies
+        run: flutter pub get
 
       # ساخت APK
       - name: Build APK
         run: flutter build apk --release
 
-      # ذخیره APK
+      # ذخیره فایل APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

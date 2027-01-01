@@ -15,73 +15,40 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # دریافت مخزن
       - name: Checkout
         uses: actions/checkout@v4
 
-      # نصب Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: zulu
           java-version: '17'
 
-      # نصب Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      # ایجاد خودکار پروژه Flutter
+      # ساخت خودکار پروژه
       - name: Generate Flutter Project
         run: |
           if [ ! -f pubspec.yaml ] || [ ! -d lib ]; then
-            echo "Creating Flutter project..."
             flutter create --project-name zarin_click .
           fi
 
-      # ساخت پوشه‌ها و فایل‌های موردنیاز
-      - name: Create Android Structure
-        run: |
-          mkdir -p lib
-          mkdir -p android
-
-          if [ ! -f android/settings.gradle ] && \
-             [ ! -f android/settings.gradle.kts ]; then
+          if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
             flutter create --platforms=android --project-name zarin_click .
           fi
 
-          test -f android/app/src/main/AndroidManifest.xml
-
-      # تنظیم وابستگی ادیوری
-      - name: Configure Dependencies
+      # نصب ادیوری
+      - name: Install Adivery
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import yaml
-
-          path = Path("pubspec.yaml")
-          data = yaml.safe_load(path.read_text())
-
-          data.setdefault("dependencies", {})
-          data["dependencies"]["flutter"] = {"sdk": "flutter"}
-          data["dependencies"]["adivery"] = "^4.10.1"
-
-          data.setdefault("flutter", {})
-          data["flutter"]["uses-material-design"] = True
-
-          path.write_text(
-              yaml.safe_dump(
-                  data,
-                  allow_unicode=True,
-                  sort_keys=False
-              )
-          )
-          PY
+          flutter pub add 'adivery:^4.10.1'
+          flutter pub get
 
       # مجوز اینترنت
-      - name: Configure Android Manifest
+      - name: Configure Internet Permission
         run: |
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
@@ -97,23 +64,29 @@ jobs:
           root = tree.getroot()
 
           android = "{http://schemas.android.com/apk/res/android}"
-          permission = "android.permission.INTERNET"
 
           exists = any(
               element.tag == "uses-permission"
-              and element.get(android + "name") == permission
+              and element.get(android + "name") == "android.permission.INTERNET"
               for element in root
           )
 
           if not exists:
               item = ET.Element("uses-permission")
-              item.set(android + "name", permission)
+              item.set(
+                  android + "name",
+                  "android.permission.INTERNET"
+              )
               root.insert(0, item)
 
-          tree.write(path, encoding="utf-8", xml_declaration=True)
+          tree.write(
+              path,
+              encoding="utf-8",
+              xml_declaration=True
+          )
           PY
 
-      # ساخت صفحه اصلی برنامه
+      # ساخت صفحه برنامه
       - name: Create Main Dart File
         run: |
           cat > lib/main.dart <<'DART'
@@ -159,12 +132,13 @@ jobs:
             static const String placementId =
                 '7c11f7c1-3e53-4af3-9cb1-40ce20eb96d8';
 
-            String status = 'در حال آماده‌سازی تبلیغ...';
+            String status = 'در انتظار تبلیغ...';
             int clicks = 0;
 
             @override
             void initState() {
               super.initState();
+
               AdiveryPlugin.initialize(appId);
               AdiveryPlugin.setLoggingEnabled(true);
             }
@@ -253,20 +227,64 @@ jobs:
           }
           DART
 
-      # دریافت پکیج‌ها
-      - name: Install Dependencies
-        run: flutter pub get
+      # غیرفعال کردن R8 و کوچک‌سازی Release
+      - name: Disable R8 Minification
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
 
-      # بررسی پروژه
-      - name: Analyze Flutter
-        run: flutter analyze --no-fatal-infos
-        continue-on-error: true
+          groovy = Path("android/app/build.gradle")
+          kotlin = Path("android/app/build.gradle.kts")
+
+          if groovy.exists():
+              with groovy.open("a") as f:
+                  f.write("""
+          
+          // Disable R8 for Adivery integration test
+          android {
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      shrinkResources false
+                  }
+              }
+          }
+          """)
+              print("Groovy release minification disabled.")
+
+          elif kotlin.exists():
+              with kotlin.open("a") as f:
+                  f.write("""
+          
+          // Disable R8 for Adivery integration test
+          android {
+              buildTypes {
+                  getByName("release") {
+                      isMinifyEnabled = false
+                      isShrinkResources = false
+                  }
+              }
+          }
+          """)
+              print("Kotlin release minification disabled.")
+
+          else:
+              raise SystemExit("Android Gradle file not found.")
+          PY
+
+      # بررسی فایل‌های پروژه
+      - name: Check Project
+        run: |
+          test -f pubspec.yaml
+          test -f lib/main.dart
+          test -f android/app/src/main/AndroidManifest.xml
+          echo "Project files are ready."
 
       # ساخت APK
       - name: Build APK
         run: flutter build apk --release
 
-      # ذخیره خروجی
+      # ذخیره APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

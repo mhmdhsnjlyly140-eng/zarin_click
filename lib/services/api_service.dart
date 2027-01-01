@@ -10,14 +10,14 @@ class ApiService {
     List<dynamic> args,
   ) async {
     try {
-      final client = http.Client();
-      final request = http.Request('POST', Uri.parse(WEB_APP_URL))
-        ..headers['Content-Type'] = 'text/plain;charset=utf-8'
-        ..body = jsonEncode({'method': method, 'args': args});
-
-      final streamed = await client.send(request);
-      final response = await http.Response.fromStream(streamed);
-      client.close();
+      final response = await http.post(
+        Uri.parse(WEB_APP_URL),
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+          'X-Requested-With': 'XMLHttpRequest', // این خط ریدایرکت 302 را دور می‌زند
+        },
+        body: jsonEncode({'method': method, 'args': args}),
+      );
 
       debugPrint('Status: ${response.statusCode}');
       debugPrint('Body: ${response.body}');

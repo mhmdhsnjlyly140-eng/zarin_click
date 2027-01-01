@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
-const String WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxkOvfZ3f-XGlJx9Qv7KWDFCktt3rD4PS14_qcet8h_csj48kDUiAme8Cdy6HqmvWChiQ/exec';
+const String WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbwXWTcyd0WkNRAw-Xw5-tXXmnRdXXFQTS3z6nt0oCMj0eBrKHkt301SQvl48f8PJ_jyVA/exec';
 
 class ApiService {
   static Future<Map<String, dynamic>> call(

@@ -1,103 +1,236 @@
+
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import 'adivery_service.dart';
+import 'package:adivery/adivery.dart';
+import 'package:adivery/adivery_ads.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  AdiveryService.init();
-  runApp(
-    ChangeNotifierProvider(
-      create: (_) => AppState(),
-      child: const TradeEmpireApp(),
-    ),
-  );
+  runApp(const ZarinClickApp());
 }
 
-class AppState extends ChangeNotifier {
-  int coins = 0;
-  void addCoins(int amount) {
-    coins += amount;
-    notifyListeners();
-  }
-}
-
-class TradeEmpireApp extends StatelessWidget {
-  const TradeEmpireApp({super.key});
+class ZarinClickApp extends StatelessWidget {
+  const ZarinClickApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'امپراتوری تجارت',
       debugShowCheckedModeBanner: false,
+      title: 'زرین کلیک',
       theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF0a0e1a),
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFF7c3aed),
-          secondary: Color(0xFF06b6d4),
-          surface: Color(0xFF141a2e),
-        ),
         useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFFFFB300),
+        ),
       ),
-      home: const HomeScreen(),
+      home: const HomePage(),
     );
   }
 }
 
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+
+  // شناسه اپلیکیشن ادیوری
+  static const String appId =
+      '218fa24b-e5dd-4e95-a9ef-d413433a33fc';
+
+  // شناسه جایگاه تبلیغ بنری
+  static const String bannerPlacementId =
+      '7c11f7c1-3e53-4af3-9cb1-40ce20eb96d8';
+
+  String adStatus = 'در حال آماده‌سازی تبلیغ...';
+
+  int buttonCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+
+    initializeAdivery();
+  }
+
+  void initializeAdivery() {
+    AdiveryPlugin.initialize(appId);
+
+    AdiveryPlugin.setLoggingEnabled(true);
+
+    if (mounted) {
+      setState(() {
+        adStatus = 'درخواست نمایش تبلیغ ارسال شد';
+      });
+    }
+  }
+
+  void updateAdStatus(String status) {
+    if (!mounted) return;
+
+    setState(() {
+      adStatus = status;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-
     return Scaffold(
+      backgroundColor: const Color(0xFFF7F7F7),
+
       appBar: AppBar(
-        title: const Text('امپراتوری تجارت'),
-        backgroundColor: const Color(0xFF141a2e),
+        title: const Text(
+          'زرین کلیک',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        centerTitle: true,
+        backgroundColor: Colors.amber,
       ),
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.monetization_on, size: 80, color: Color(0xFFeab308)),
-            const SizedBox(height: 16),
-            Text(
-              'سکه‌های شما: ${appState.coins}',
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 32),
-            ElevatedButton.icon(
-              onPressed: () {
-                AdiveryService.showRewarded(
-                  onRewarded: (rewarded) {
-                    if (rewarded) {
-                      appState.addCoins(100);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('۱۰۰ سکه دریافت کردید!'),
-                          backgroundColor: Colors.green,
+
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+
+                const Icon(
+                  Icons.campaign,
+                  size: 65,
+                  color: Colors.amber,
+                ),
+
+                const SizedBox(height: 15),
+
+                const Text(
+                  'تبلیغات ادیوری',
+                  style: TextStyle(
+                    fontSize: 23,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                const SizedBox(height: 25),
+
+                // محل نمایش تبلیغ
+                Container(
+                  width: double.infinity,
+                  constraints: const BoxConstraints(
+                    minHeight: 90,
+                  ),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(15),
+                    border: Border.all(
+                      color: Colors.amber,
+                    ),
+                  ),
+
+                  child: Column(
+                    children: [
+
+                      const Text(
+                        'تبلیغ',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
                         ),
-                      );
-                    } else {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('تبلیغ کامل تماشا نشد.'),
-                          backgroundColor: Colors.red,
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      Center(
+                        child: BannerAd(
+                          bannerPlacementId,
+                          BannerAdSize.BANNER,
+
+                          onAdLoaded: (ad) {
+                            updateAdStatus(
+                              'تبلیغ با موفقیت بارگذاری شد',
+                            );
+                          },
+
+                          onAdClicked: (ad) {
+                            debugPrint(
+                              'Adivery banner clicked',
+                            );
+                          },
+
+                          onError: (ad, error) {
+                            updateAdStatus(
+                              'خطا در بارگذاری تبلیغ',
+                            );
+
+                            debugPrint(
+                              'Adivery error: $error',
+                            );
+                          },
                         ),
-                      );
-                    }
-                  },
-                );
-              },
-              icon: const Icon(Icons.play_circle),
-              label: const Text('تماشای تبلیغ و دریافت ۱۰۰ سکه'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF7c3aed),
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-              ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                Text(
+                  adStatus,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: Colors.black54,
+                  ),
+                ),
+
+                const SizedBox(height: 30),
+
+                // دکمه معمولی برنامه
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+
+                  child: ElevatedButton(
+                    onPressed: () {
+                      setState(() {
+                        buttonCount++;
+                      });
+                    },
+
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.amber,
+                      foregroundColor: Colors.black,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+
+                    child: const Text(
+                      'دکمه من',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 15),
+
+                Text(
+                  'تعداد کلیک روی دکمه: $buttonCount',
+                  style: const TextStyle(
+                    fontSize: 14,
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

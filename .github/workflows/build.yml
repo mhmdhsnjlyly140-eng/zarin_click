@@ -32,32 +32,131 @@ jobs:
           test -f pubspec.yaml
           test -f lib/main.dart
 
-      - name: Create Android Project
+      - name: Recreate Android Project
         run: |
-          if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
-            flutter create --platforms=android --project-name zarin_click .
-          fi
+          rm -rf android
+          flutter create \
+            --platforms=android \
+            --org ir.zarin \
+            --project-name click \
+            .
 
-      - name: Set Android Package Name
+      - name: Configure Android Gradle
         shell: bash
         run: |
-          FILE="android/app/build.gradle"
-          KTS="android/app/build.gradle.kts"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
 
-          if [ -f "$FILE" ]; then
-            sed -i 's/applicationId "[^"]*"/applicationId "ir.zarin.click"/' "$FILE"
-            grep -q 'applicationId "ir.zarin.click"' "$FILE"
+          p = Path("android/app/build.gradle.kts")
+          if not p.exists():
+              raise SystemExit("build.gradle.kts not found")
 
-          elif [ -f "$KTS" ]; then
-            sed -i 's/applicationId = "[^"]*"/applicationId = "ir.zarin.click"/' "$KTS"
-            grep -q 'applicationId = "ir.zarin.click"' "$KTS"
+          s = p.read_text()
 
-          else
-            echo "Gradle file not found"
-            exit 1
-          fi
+          def get_block(source, name, start=0):
+              match = re.search(r'\b' + re.escape(name) + r'\s*\{', source[start:])
+              if not match:
+                  return None
 
-          echo "Package Name configured."
+              opening = start + match.end() - 1
+              depth = 0
+
+              for i in range(opening, len(source)):
+                  if source[i] == '{':
+                      depth += 1
+                  elif source[i] == '}':
+                      depth -= 1
+                      if depth == 0:
+                          return opening, i
+
+              raise ValueError("Unclosed block: " + name)
+
+          android = get_block(s, "android")
+          if not android:
+              raise SystemExit("android block not found")
+
+          a_open, a_close = android
+
+          default = get_block(s, "defaultConfig", a_open)
+          if not default:
+              raise SystemExit("defaultConfig block not found")
+
+          d_open, d_close = default
+          body = s[d_open + 1:d_close]
+
+          body = re.sub(
+              r'^\s*applicationId\s*=\s*"[^"]*"\s*$',
+              '',
+              body,
+              flags=re.M
+          )
+
+          body = '\n    applicationId = "ir.zarin.click"\n' + body
+          s = s[:d_open + 1] + body + s[d_close:]
+
+          android = get_block(s, "android")
+          a_open, a_close = android
+
+          s = re.sub(
+              r'^\s*namespace\s*=\s*"[^"]*"\s*$',
+              '    namespace = "ir.zarin.click"',
+              s,
+              count=1,
+              flags=re.M
+          )
+
+          android = get_block(s, "android")
+          a_open, a_close = android
+
+          build_types = get_block(s, "buildTypes", a_open)
+
+          if build_types:
+              b_open, b_close = build_types
+              release = get_block(s, "release", b_open)
+
+              if release:
+                  r_open, r_close = release
+                  body = s[r_open + 1:r_close]
+
+                  body = re.sub(
+                      r'^\s*isMinifyEnabled\s*=.*\n?',
+                      '',
+                      body,
+                      flags=re.M
+                  )
+                  body = re.sub(
+                      r'^\s*isShrinkResources\s*=.*\n?',
+                      '',
+                      body,
+                      flags=re.M
+                  )
+
+                  body = '\n            isMinifyEnabled = false\n            isShrinkResources = false\n' + body
+                  s = s[:r_open + 1] + body + s[r_close:]
+              else:
+                  s = s[:b_close] + '''
+                  release {
+                      isMinifyEnabled = false
+                      isShrinkResources = false
+                  }
+          ''' + s[b_close:]
+          else:
+              s = s[:a_close] + '''
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                      isShrinkResources = false
+                  }
+              }
+          ''' + s[a_close:]
+
+          p.write_text(s)
+
+          print("Package: ir.zarin.click")
+          print("Release minification: disabled")
+          print("Gradle configuration updated")
+          PY
 
       - name: Install Adivery
         run: |
@@ -65,87 +164,32 @@ jobs:
           flutter pub get
 
       - name: Add Internet Permission
-        shell: bash
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-
-          if ! grep -q 'android.permission.INTERNET' "$MANIFEST"; then
-            sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET"/>' "$MANIFEST"
-          fi
-
-      - name: Configure Release Build
-        shell: bash
-        run: |
-          FILE="android/app/build.gradle"
-          KTS="android/app/build.gradle.kts"
-
-          if [ -f "$FILE" ]; then
-            python3 - <<'PY'
+          python3 - <<'PY'
           from pathlib import Path
-          import re
 
-          p = Path("android/app/build.gradle")
+          p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
 
-          s = re.sub(
-              r'buildTypes\s*\{[\s\S]*?\n\s*\}',
-              '',
-              s,
-              count=1
-          )
+          permission = '    <uses-permission android:name="android.permission.INTERNET"/>'
 
-          s += """
-
-          android {
-              buildTypes {
-                  release {
-                      minifyEnabled false
-                      shrinkResources false
-                  }
-              }
-          }
-          """
+          if 'android.permission.INTERNET' not in s:
+              s = s.replace(
+                  '<application',
+                  permission + '\n    <application',
+                  1
+              )
 
           p.write_text(s)
           PY
 
-          elif [ -f "$KTS" ]; then
-            python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          p = Path("android/app/build.gradle.kts")
-          s = p.read_text()
-
-          s = re.sub(
-              r'buildTypes\s*\{[\s\S]*?\n\s*\}',
-              '',
-              s,
-              count=1
-          )
-
-          s += """
-
-          android {
-              buildTypes {
-                  release {
-                      isMinifyEnabled = false
-                      isShrinkResources = false
-                  }
-              }
-          }
-          """
-
-          p.write_text(s)
-          PY
-          else
-            echo "Gradle file not found"
-            exit 1
-          fi
-
-      - name: Verify Package Name
+      - name: Verify Android Configuration
         run: |
-          grep -n "applicationId" android/app/build.gradle* || true
+          echo "Checking Package Name..."
+          grep -n "applicationId" android/app/build.gradle.kts
+
+          echo "Checking R8 settings..."
+          grep -n "isMinifyEnabled\|isShrinkResources" android/app/build.gradle.kts
 
       - name: Build APK
         run: |

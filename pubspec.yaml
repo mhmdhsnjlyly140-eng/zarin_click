@@ -1,6 +1,8 @@
-name: trade_empire
-description: امپراتوری تجارت
+
+name: zarin_click
+description: Zarin Click Adivery Test App
 publish_to: 'none'
+
 version: 1.0.0+1
 
 environment:
@@ -9,20 +11,14 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  provider: ^6.1.1
-  shared_preferences: ^2.2.2
-  adivery_ads: ^0.0.6
-  audioplayers: ^5.2.1
-  myket_iap: ^2.0.1
-  flutter_launcher_icons: ^0.13.1
+
+  adivery: ^4.10.1
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^3.0.0
+
+  flutter_lints: ^4.0.0
 
 flutter:
   uses-material-design: true
-  assets:
-    - assets/images/
-    - assets/sounds/

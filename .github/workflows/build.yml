@@ -2,13 +2,10 @@
 name: Build Zarin Click APK
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
-  workflow_dispatch:
-
-permissions:
-  contents: read
 
 jobs:
   build:
@@ -21,7 +18,7 @@ jobs:
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
-          distribution: zulu
+          distribution: temurin
           java-version: '17'
 
       - name: Setup Flutter
@@ -30,136 +27,79 @@ jobs:
           channel: stable
           cache: true
 
-      # بررسی فایل‌های اصلی
-      - name: Check Flutter Files
+      - name: Check Flutter Project
         run: |
-          test -f pubspec.yaml || {
-            echo "ERROR: pubspec.yaml not found"
+          if [ ! -f pubspec.yaml ]; then
+            echo "pubspec.yaml not found"
             exit 1
-          }
-
-          test -f lib/main.dart || {
-            echo "ERROR: lib/main.dart not found"
-            exit 1
-          }
-
-      # ساخت خودکار پوشه Android در صورت نبودن
-      - name: Generate Android Project
-        run: |
-          if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
-            flutter create \
-              --platforms=android \
-              --project-name zarin_click .
           fi
 
-          test -f android/app/src/main/AndroidManifest.xml
+          if [ ! -f lib/main.dart ]; then
+            echo "lib/main.dart not found"
+            exit 1
+          fi
 
-      # نصب وابستگی ادیوری
+      - name: Create Android Project
+        run: |
+          if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
+            flutter create --platforms=android --project-name zarin_click .
+          fi
+
+      - name: Set Android Package Name
+        run: |
+          FILE="android/app/build.gradle"
+          KTS="android/app/build.gradle.kts"
+
+          if [ -f "$FILE" ]; then
+            sed -i 's/applicationId "[^"]*"/applicationId "ir.zarin.click"/' "$FILE"
+            grep -q 'applicationId "ir.zarin.click"' "$FILE"
+
+          elif [ -f "$KTS" ]; then
+            sed -i 's/applicationId = "[^"]*"/applicationId = "ir.zarin.click"/' "$KTS"
+            grep -q 'applicationId = "ir.zarin.click"' "$KTS"
+
+          else
+            echo "Gradle app file not found"
+            exit 1
+          fi
+
+          echo "Package Name:"
+          grep "applicationId" "$FILE" "$KTS" 2>/dev/null || true
+
       - name: Install Adivery
         run: |
           flutter pub add 'adivery:^4.10.1'
           flutter pub get
 
-      # اضافه کردن مجوز اینترنت
-      - name: Configure Internet Permission
+      - name: Add Internet Permission
         run: |
-          python3 - <<'PY'
-          import xml.etree.ElementTree as ET
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
 
-          path = "android/app/src/main/AndroidManifest.xml"
+          if ! grep -q 'android.permission.INTERNET' "$MANIFEST"; then
+            sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET"/>' "$MANIFEST"
+          fi
 
-          ET.register_namespace(
-              "android",
-              "http://schemas.android.com/apk/res/android"
-          )
-
-          tree = ET.parse(path)
-          root = tree.getroot()
-
-          android = "{http://schemas.android.com/apk/res/android}"
-
-          exists = any(
-              element.tag == "uses-permission"
-              and element.get(android + "name")
-                  == "android.permission.INTERNET"
-              for element in root
-          )
-
-          if not exists:
-              permission = ET.Element("uses-permission")
-              permission.set(
-                  android + "name",
-                  "android.permission.INTERNET"
-              )
-              root.insert(0, permission)
-
-          tree.write(
-              path,
-              encoding="utf-8",
-              xml_declaration=True
-          )
-
-          print("Internet permission configured.")
-          PY
-
-      # غیرفعال کردن R8 برای رفع خطای کلاس‌های MBridge
       - name: Disable Release Minification
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
+          FILE="android/app/build.gradle"
+          KTS="android/app/build.gradle.kts"
 
-          groovy = Path("android/app/build.gradle")
-          kotlin = Path("android/app/build.gradle.kts")
+          if [ -f "$FILE" ]; then
+            sed -i '/minifyEnabled/d' "$FILE"
+            sed -i '/shrinkResources/d' "$FILE"
+          elif [ -f "$KTS" ]; then
+            sed -i '/isMinifyEnabled/d' "$KTS"
+            sed -i '/isShrinkResources/d' "$KTS"
+          fi
 
-          if groovy.exists():
-              with groovy.open("a") as f:
-                  f.write("""
-
-          android {
-              buildTypes {
-                  release {
-                      minifyEnabled false
-                      shrinkResources false
-                  }
-              }
-          }
-          """)
-
-              print("Release minification disabled (Groovy).")
-
-          elif kotlin.exists():
-              with kotlin.open("a") as f:
-                  f.write("""
-
-          android {
-              buildTypes {
-                  getByName("release") {
-                      isMinifyEnabled = false
-                      isShrinkResources = false
-                  }
-              }
-          }
-          """)
-
-              print("Release minification disabled (Kotlin).")
-
-          else:
-              raise SystemExit("Gradle file not found.")
-          PY
-
-      # بررسی وابستگی‌ها
-      - name: Check Dependencies
-        run: flutter pub get
-
-      # ساخت APK
       - name: Build APK
-        run: flutter build apk --release
+        run: |
+          flutter clean
+          flutter pub get
+          flutter build apk --release
 
-      # ذخیره فایل APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZarinClick-APK
+          name: zarin-click-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
-          retention-days: 30
